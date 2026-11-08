@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quiet_news/main.dart';
 import 'package:quiet_news/publication.dart';
+import 'package:quiet_news/reader_store.dart';
 
 final fixture = File('test/fixtures/current.json').readAsStringSync();
 final stories = parsePublication(fixture);
@@ -180,4 +181,45 @@ void main() {
     expect(find.text('Error.'), findsOneWidget);
     expect(find.text('A bridge reopens'), findsNothing);
   });
+
+  testWidgets(
+    'opens an expired quiet edition at large text and returns to Today',
+    (tester) async {
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        QuietNews(
+          load: () async => stories,
+          store: _ArchiveFixture(),
+          now: () => stories.publishedAt,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Archive'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Thursday, November 5, 2026'));
+      await tester.pumpAndSettle();
+      expect(find.text('This day was quiet.'), findsOneWidget);
+      expect(find.text(quietMessage), findsNothing);
+      await tester.tap(find.text('Today'));
+      await tester.pumpAndSettle();
+      expect(find.text('Archive'), findsOneWidget);
+      expect(find.text('Friday, November 6, 2026'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+class _ArchiveFixture extends ReaderStore {
+  @override
+  Future<ArchiveDates> archive() async =>
+      (dates: ['2026-11-05'], savedOnly: false);
+
+  @override
+  Future<Publication> dated(String date) async => (
+    day: parseDay(date),
+    publishedAt: DateTime.utc(2026, 11, 5),
+    expiresAt: DateTime.utc(2026, 11, 6),
+    stories: <Story>[],
+  );
 }

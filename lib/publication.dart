@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 
 typedef Source = ({String name, Uri url});
 typedef Story = ({String headline, String body, List<Source> sources});
@@ -70,14 +69,8 @@ Publication parsePublication(String json, {String? requestedDate}) {
     'stories',
   });
   final date = _text(data['edition_date']);
-  final midnight = '${date}T00:00:00.000Z';
-  final day = DateTime.tryParse(midnight);
-  if ((requestedDate != null && date != requestedDate) ||
-      date.length != 10 ||
-      day == null ||
-      day.toIso8601String() != midnight) {
-    _invalid();
-  }
+  final day = parseDay(date);
+  if (requestedDate != null && date != requestedDate) _invalid();
   final publishedAt = _instant(data['published_at']);
   final expiresAt = _instant(data['expires_at']);
   if (!expiresAt.isAfter(publishedAt)) {
@@ -93,23 +86,26 @@ Publication parsePublication(String json, {String? requestedDate}) {
   );
 }
 
-Future<Publication> loadToday() async {
-  final client = HttpClient();
-  try {
-    return await _fetch(client).timeout(const Duration(seconds: 20));
-  } finally {
-    client.close(force: true);
+DateTime parseDay(String date) {
+  final midnight = '${date}T00:00:00.000Z';
+  final day = DateTime.tryParse(midnight);
+  if (date.length != 10 || day == null || day.toIso8601String() != midnight) {
+    _invalid();
   }
+  return day;
 }
 
-Future<Publication> _fetch(HttpClient client) async {
-  final request = await client.getUrl(
-    Uri.https('quietnews.ai', '/data/current.json'),
-  );
-  request.followRedirects = false;
-  final response = await request.close();
-  if (response.statusCode != HttpStatus.ok) {
-    throw const HttpException('Day unavailable');
+List<String> parseIndex(String json) {
+  final index = _object(jsonDecode(json), {'updated_at', 'dates'});
+  _instant(index['updated_at']);
+  final dates = index['dates'];
+  if (dates is! List) _invalid();
+  final result = <String>[];
+  for (final entry in dates) {
+    final date = _text(entry);
+    parseDay(date);
+    if (result.isNotEmpty && result.last.compareTo(date) <= 0) _invalid();
+    result.add(date);
   }
-  return parsePublication(await utf8.decoder.bind(response).join());
+  return result;
 }

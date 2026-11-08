@@ -10,6 +10,20 @@ The app checks the feed's UTC expiry after each request, while the reader is
 open, and when it resumes. At expiry it clears the old text and fetches again.
 If loading or validation fails, the reader displays `Error.` and offers Retry.
 
+## Archive and offline reading
+
+Open **Archive** to choose a published date. Android Back returns to the date
+list. Tap **Today** to return directly to the current edition.
+
+The reader saves Today and each opened edition in app-private storage. With
+no connection, Archive lists saved dates. An expired Today can still be read
+under its date. A malformed online response shows an error.
+
+The cache keeps the last 30 distinct dates by save time plus one copy of
+Today. Each feed is limited to 512 KiB. Writes use a flushed temporary file
+and an atomic rename. Startup clears interrupted writes and trims excess
+dates. Cached editions are validated on opening and corrupt files are removed.
+
 ## Run on the development PC
 
 In PowerShell, open this project folder and set up the current shell:

@@ -5,22 +5,27 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'publication.dart';
+import 'reader_store.dart';
 
 const paper = Color(0xfff4f1e9);
 const ink = Color(0xff18211d);
 const accent = Color(0xff0c5852);
+
+final defaultStore = ReaderStore();
 
 void main() => runApp(const QuietNews());
 
 class QuietNews extends StatelessWidget {
   const QuietNews({
     super.key,
-    this.load = loadToday,
+    this.load,
+    this.store,
     this.open = openSource,
     this.now = DateTime.now,
   });
 
-  final Future<Publication> Function() load;
+  final Future<Publication> Function()? load;
+  final ReaderStore? store;
   final Future<bool> Function(Uri) open;
   final DateTime Function() now;
 
@@ -32,7 +37,12 @@ class QuietNews extends StatelessWidget {
       colorScheme: ColorScheme.fromSeed(seedColor: accent, primary: accent),
       scaffoldBackgroundColor: paper,
     ),
-    home: Reader(load: load, open: open, now: now),
+    home: Reader(
+      load: load ?? (store ?? defaultStore).today,
+      open: open,
+      now: now,
+      store: store ?? defaultStore,
+    ),
   );
 }
 
@@ -43,10 +53,14 @@ class Reader extends StatefulWidget {
   const Reader({
     super.key,
     required this.load,
+    required this.store,
+    this.dated = false,
     required this.open,
     required this.now,
   });
   final Future<Publication> Function() load;
+  final ReaderStore store;
+  final bool dated;
   final Future<bool> Function(Uri) open;
   final DateTime Function() now;
 
@@ -80,7 +94,9 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     try {
       final result = await widget.load();
       if (!mounted) return;
-      if (widget.now().isBefore(result.expiresAt)) fresh = result;
+      if (widget.dated || widget.now().isBefore(result.expiresAt)) {
+        fresh = result;
+      }
     } catch (_) {
       // All transport and validation failures use the same public error state.
     }
@@ -89,7 +105,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
       publication = fresh;
       loading = false;
     });
-    if (fresh != null) {
+    if (!widget.dated && fresh != null) {
       expiryTimer = Timer(
         fresh.expiresAt.difference(widget.now()),
         checkExpiry,
@@ -111,7 +127,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) checkExpiry();
+    if (!widget.dated && state == AppLifecycleState.resumed) checkExpiry();
   }
 
   @override
@@ -136,6 +152,12 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    appBar: widget.dated
+        ? AppBar(
+            title: const Text('Dated edition'),
+            actions: const [TodayButton()],
+          )
+        : null,
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
@@ -146,14 +168,29 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(24, 28, 24, 32),
               children: [
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: SvgPicture.asset(
-                    'assets/quiet-news.svg',
-                    width: 42,
-                    height: 42,
-                    semanticsLabel: 'Quiet News',
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    SvgPicture.asset(
+                      'assets/quiet-news.svg',
+                      width: 42,
+                      height: 42,
+                      semanticsLabel: 'Quiet News',
+                    ),
+                    if (!widget.dated)
+                      TextButton(
+                        onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => ArchivePage(
+                              store: widget.store,
+                              open: widget.open,
+                              now: widget.now,
+                            ),
+                          ),
+                        ),
+                        child: const Text('Archive'),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 16),
                 const Divider(),
@@ -192,7 +229,11 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                   ),
                   const SizedBox(height: 24),
                   if (current.stories.isEmpty)
-                    const Text('Today is quiet. Come back tomorrow.'),
+                    Text(
+                      widget.dated
+                          ? 'This day was quiet.'
+                          : 'Today is quiet. Come back tomorrow.',
+                    ),
                   for (final story in current.stories) ...[
                     Semantics(
                       header: true,
@@ -240,6 +281,114 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
             ),
           ),
         ),
+      ),
+    ),
+  );
+}
+
+class TodayButton extends StatelessWidget {
+  const TodayButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () => Navigator.of(context).popUntil((route) => route.isFirst),
+    child: const Text('Today'),
+  );
+}
+
+class ArchivePage extends StatefulWidget {
+  const ArchivePage({
+    super.key,
+    required this.store,
+    required this.open,
+    required this.now,
+  });
+  final ReaderStore store;
+  final Future<bool> Function(Uri) open;
+  final DateTime Function() now;
+
+  @override
+  State<ArchivePage> createState() => _ArchivePageState();
+}
+
+class _ArchivePageState extends State<ArchivePage> {
+  late Future<ArchiveDates> dates = widget.store.archive();
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Archive'),
+      actions: const [TodayButton()],
+    ),
+    body: SafeArea(
+      child: FutureBuilder<ArchiveDates>(
+        future: dates,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(
+              child: CircularProgressIndicator(
+                semanticsLabel: 'Loading archive',
+              ),
+            );
+          }
+          final result = snapshot.data;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (result == null || result.savedOnly)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        result == null || result.dates.isEmpty
+                            ? 'Archive unavailable. No saved editions.'
+                            : 'Archive unavailable. Showing saved editions.',
+                      ),
+                      TextButton(
+                        onPressed: () =>
+                            setState(() => dates = widget.store.archive()),
+                        child: const Text('Retry'),
+                      ),
+                    ],
+                  ),
+                )
+              else if (result.dates.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('No published editions.'),
+                ),
+              if (result != null)
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: result.dates.length,
+                    itemBuilder: (context, index) {
+                      final date = result.dates[index];
+                      return ListTile(
+                        title: Text(
+                          MaterialLocalizations.of(
+                            context,
+                          ).formatFullDate(parseDay(date)),
+                        ),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => Reader(
+                              dated: true,
+                              store: widget.store,
+                              load: () => widget.store.dated(date),
+                              now: widget.now,
+                              open: widget.open,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     ),
   );
