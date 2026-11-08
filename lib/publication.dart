@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
-// This proof reads a permanent day so the source-link check also works on quiet days.
-const proofDate = '2026-11-06';
-
 typedef Source = ({String name, Uri url});
 typedef Story = ({String headline, String body, List<Source> sources});
-typedef Publication = ({DateTime day, List<Story> stories});
+typedef Publication = ({
+  DateTime day,
+  DateTime publishedAt,
+  DateTime expiresAt,
+  List<Story> stories,
+});
 
 Never _invalid() => throw const FormatException('Invalid publication');
 
@@ -26,7 +28,10 @@ String _text(Object? value) {
 
 DateTime _instant(Object? value) {
   final instant = DateTime.tryParse(_text(value));
-  if (instant == null || !instant.isUtc || instant.toIso8601String() != value) {
+  if (instant == null ||
+      !instant.isUtc ||
+      instant.microsecond != 0 ||
+      instant.toIso8601String() != value) {
     _invalid();
   }
   return instant;
@@ -34,8 +39,15 @@ DateTime _instant(Object? value) {
 
 Source _source(Object? value) {
   final source = _object(value, {'name', 'url'});
-  final url = Uri.tryParse(_text(source['url']));
-  if (url == null || url.scheme != 'https' || url.host.isEmpty) _invalid();
+  final raw = _text(source['url']);
+  final url = Uri.tryParse(raw);
+  if (url == null ||
+      url.scheme != 'https' ||
+      url.host.isEmpty ||
+      url.userInfo.isNotEmpty ||
+      raw.contains(RegExp(r'[\s\\\x00-\x1f\x7f]'))) {
+    _invalid();
+  }
   return (name: _text(source['name']), url: url);
 }
 
@@ -50,28 +62,38 @@ Story _story(Object? value) {
   );
 }
 
-Publication parseSavedDay(String json, String requestedDate) {
+Publication parsePublication(String json, {String? requestedDate}) {
   final data = _object(jsonDecode(json), {
     'edition_date',
     'published_at',
     'expires_at',
     'stories',
   });
-  final day = DateTime.tryParse('${requestedDate}T00:00:00.000Z');
-  if (data['edition_date'] != requestedDate ||
+  final date = _text(data['edition_date']);
+  final midnight = '${date}T00:00:00.000Z';
+  final day = DateTime.tryParse(midnight);
+  if ((requestedDate != null && date != requestedDate) ||
+      date.length != 10 ||
       day == null ||
-      day.toIso8601String() != '${requestedDate}T00:00:00.000Z') {
+      day.toIso8601String() != midnight) {
     _invalid();
   }
-  if (!_instant(data['expires_at']).isAfter(_instant(data['published_at']))) {
+  final publishedAt = _instant(data['published_at']);
+  final expiresAt = _instant(data['expires_at']);
+  if (!expiresAt.isAfter(publishedAt)) {
     _invalid();
   }
   final stories = data['stories'];
   if (stories is! List || stories.length > 20) _invalid();
-  return (day: day, stories: stories.map(_story).toList());
+  return (
+    day: day,
+    publishedAt: publishedAt,
+    expiresAt: expiresAt,
+    stories: stories.map(_story).toList(),
+  );
 }
 
-Future<Publication> loadProofDay() async {
+Future<Publication> loadToday() async {
   final client = HttpClient();
   try {
     return await _fetch(client).timeout(const Duration(seconds: 20));
@@ -82,11 +104,12 @@ Future<Publication> loadProofDay() async {
 
 Future<Publication> _fetch(HttpClient client) async {
   final request = await client.getUrl(
-    Uri.https('quietnews.ai', '/data/$proofDate.json'),
+    Uri.https('quietnews.ai', '/data/current.json'),
   );
+  request.followRedirects = false;
   final response = await request.close();
   if (response.statusCode != HttpStatus.ok) {
     throw const HttpException('Day unavailable');
   }
-  return parseSavedDay(await utf8.decoder.bind(response).join(), proofDate);
+  return parsePublication(await utf8.decoder.bind(response).join());
 }

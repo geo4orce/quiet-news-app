@@ -1,6 +1,14 @@
-# Quiet News Android proof
+# Quiet News mobile reader
 
-The Flutter reader loads November 6, 2026 from the public Quiet News feed. All stories display in full. Tap a named source to open its HTTPS link in Android, then press Back to return to the reader. A saved quiet day displays `Quiet.` and a failed load offers Retry.
+Today reads the [public current feed](https://quietnews.ai/data/current.json)
+when the app opens. The date above the stories is the New York day they cover.
+Pull down to refresh. Tap a named source to open it in the system browser.
+Android Back returns to the reader.
+
+A valid day with zero stories displays `Today is quiet. Come back tomorrow.`.
+The app checks the feed's UTC expiry after each request, while the reader is
+open, and when it resumes. At expiry it clears the old text and fetches again.
+If loading or validation fails, the reader displays `Error.` and offers Retry.
 
 ## Run on the development PC
 
@@ -13,8 +21,34 @@ $env:JAVA_HOME = Join-Path $kit 'jdk-17.0.21+9'
 $env:Path = "$kit\flutter\bin;$env:ANDROID_HOME\platform-tools;$env:Path"
 ```
 
-To start the proof emulator, run `flutter emulators --launch Quiet_News_Pixel`. You can also connect an Android phone with USB debugging enabled. Run `flutter devices`, then `flutter run -d DEVICE_ID` using the listed Android ID. To run the automated checks, use `flutter analyze` and `flutter test`.
+Run `flutter pub get` after cloning. Start the emulator with
+`flutter emulators --launch Quiet_News_Pixel` or connect an Android phone with
+USB debugging enabled. Run `flutter devices`, then `flutter run -d DEVICE_ID`
+with the listed Android ID.
 
-## Proof check
+## Verification
 
-Compare the date and first headline with the [saved day](https://quietnews.ai/2026-11-06/). Open the first Associated Press source, verify the destination, and return with Android Back. The proof uses a fixed date so this check also works on days when no stories are published.
+Run these commands from the project root. Tests use synthetic feed data and a
+controlled clock.
+
+```powershell
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze
+flutter test
+```
+
+On Android, compare the displayed date and all headlines with the current feed.
+Open a named source, check its URL, and press Back. On a quiet day, check the
+quiet message and pull down to refresh.
+
+## Maintenance
+
+The separate `quiet-news` repository publishes the public JSON and defines
+its schema in `lib/publication.mjs` and `lib/edition.mjs`. The mobile reader
+consumes that feed over HTTPS. Changes to the schema need matching Dart
+validation and fixture checks. The app version and build number are in
+`pubspec.yaml` as `major.minor.patch+build`. Increment the build number for
+each distributed build. Daily publications do not change the app version.
+
+The MIT license covers the app code and documentation. The Quiet News mark,
+daily news content, and third-party source material are outside that grant.

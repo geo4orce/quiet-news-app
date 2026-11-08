@@ -1,0 +1,17 @@
+{
+  "edition_date": "2026-11-06",
+  "published_at": "2026-11-07T09:08:13.553Z",
+  "expires_at": "2026-11-08T10:00:00.000Z",
+  "stories": [
+    {
+      "headline": "A bridge reopens",
+      "body": "The crossing reopened on Friday.",
+      "sources": [
+        {
+          "name": "Example source",
+          "url": "https://example.org/bridge"
+        }
+      ]
+    }
+  ]
+}

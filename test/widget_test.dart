@@ -1,78 +1,183 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:quiet_news/main.dart';
 import 'package:quiet_news/publication.dart';
 
-const source = {'name': 'Example source', 'url': 'https://example.org/story'};
-
-String fixture(List<Object> stories) => jsonEncode({
-  'edition_date': proofDate,
-  'published_at': '2026-11-07T09:08:13.553Z',
-  'expires_at': '2026-11-08T10:00:00.000Z',
-  'stories': stories,
-});
-
-Map<String, Object> story(Map<String, String> link) => {
-  'headline': 'A saved headline',
-  'body': 'A saved story.',
-  'sources': [link],
-};
+final fixture = File('test/fixtures/current.json').readAsStringSync();
+final stories = parsePublication(fixture);
+final quiet = parsePublication(
+  jsonEncode({...jsonDecode(fixture) as Map, 'stories': []}),
+);
+const quietMessage = 'Today is quiet. Come back tomorrow.';
 
 void main() {
-  testWidgets('the reader opens the HTTPS source from the saved story', (
-    tester,
-  ) async {
-    Uri? opened;
-    await tester.pumpWidget(
-      QuietNews(
-        load: () async => parseSavedDay(fixture([story(source)]), proofDate),
-        open: (url) async {
-          opened = url;
-          return true;
-        },
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('A saved story.'), findsOneWidget);
-    await tester.tap(find.text('Example source'));
-    expect(opened.toString(), source['url']);
-  });
+  test(
+    'validates publication and keeps a saved date readable beyond expiry',
+    () {
+      expect(
+        parsePublication(fixture, requestedDate: '2026-11-06').day,
+        DateTime.utc(2026, 11, 6),
+      );
+      expect(
+        () => parsePublication(fixture, requestedDate: '2026-11-05'),
+        throwsFormatException,
+      );
+      expect(() => parsePublication('{'), throwsFormatException);
+      for (final change in [
+        {'extra': true},
+        {'stories': null},
+        {'stories': List.filled(21, {})},
+        {'edition_date': '2026-02-30'},
+        {'published_at': 'yesterday'},
+        {'expires_at': '2026-11-08T10:00:00.000123Z'},
+        {'expires_at': '2026-11-07T09:08:13.553Z'},
+      ]) {
+        expect(
+          () => parsePublication(
+            jsonEncode({...jsonDecode(fixture) as Map, ...change}),
+          ),
+          throwsFormatException,
+        );
+      }
+      for (final link in [
+        'file:///tmp/story',
+        '/relative',
+        'https://',
+        'https://fake@example.org/story',
+      ]) {
+        expect(
+          () => parsePublication(
+            fixture.replaceAll('https://example.org/bridge', link),
+          ),
+          throwsFormatException,
+        );
+      }
+      expect(
+        () => parsePublication(
+          fixture.replaceFirst('"headline":', '"extra": true, "headline":'),
+        ),
+        throwsFormatException,
+      );
+    },
+  );
 
-  testWidgets('a failed load can retry and show a validated quiet day', (
+  testWidgets(
+    'loads Today, opens the named source, and refreshes a short feed',
+    (tester) async {
+      final first = Completer<Publication>();
+      var calls = 0;
+      Uri? opened;
+      await tester.pumpWidget(
+        QuietNews(
+          now: () => stories.publishedAt,
+          load: () => ++calls == 1 ? first.future : Future.value(quiet),
+          open: (uri) async {
+            opened = uri;
+            return true;
+          },
+        ),
+      );
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      first.complete(stories);
+      await tester.pumpAndSettle();
+      expect(find.text('The crossing reopened on Friday.'), findsOneWidget);
+      await tester.tap(find.text('Example source'));
+      expect(opened.toString(), 'https://example.org/bridge');
+      await tester.drag(find.byType(ListView), const Offset(0, 350));
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+      expect(find.text(quietMessage), findsOneWidget);
+    },
+  );
+
+  testWidgets('network and malformed responses show Error and Retry recovers', (
     tester,
   ) async {
-    var attempts = 0;
+    var calls = 0;
     await tester.pumpWidget(
       QuietNews(
+        now: () => quiet.publishedAt,
         load: () async {
-          if (++attempts == 1) throw const FormatException();
-          return parseSavedDay(fixture([]), proofDate);
+          calls++;
+          if (calls == 1) throw const SocketException('offline');
+          if (calls == 2) return parsePublication('{}');
+          return quiet;
         },
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Quiet.'), findsNothing);
-    expect(find.text('Error.'), findsOneWidget);
-    await tester.tap(find.widgetWithText(TextButton, 'Retry'));
-    await tester.pumpAndSettle();
-    expect(find.text('Quiet.'), findsOneWidget);
+    for (var i = 0; i < 2; i++) {
+      expect(find.text('Error.'), findsOneWidget);
+      expect(find.text(quietMessage), findsNothing);
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text(quietMessage), findsOneWidget);
   });
 
-  test('refuses a different day and a non-HTTPS source', () {
-    expect(
-      () => parseSavedDay(fixture([]), '2026-11-05'),
-      throwsFormatException,
+  for (final resume in [false, true]) {
+    testWidgets(
+      'removes expired stories on ${resume ? "resume" : "timer"} and checks the replacement',
+      (tester) async {
+        var now = stories.expiresAt.subtract(const Duration(seconds: 5));
+        final replacement = Completer<Publication>();
+        var calls = 0;
+        await tester.pumpWidget(
+          QuietNews(
+            now: () => now,
+            load: () =>
+                ++calls == 1 ? Future.value(stories) : replacement.future,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('A bridge reopens'), findsOneWidget);
+        now = stories.expiresAt;
+        if (resume) {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.paused,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pump();
+        } else {
+          await tester.pump(const Duration(seconds: 5));
+        }
+        expect(calls, 2);
+        expect(find.text('A bridge reopens'), findsNothing);
+        replacement.complete(quiet);
+        await tester.pumpAndSettle();
+        expect(find.text(quietMessage), findsNothing);
+        expect(find.text('Error.'), findsOneWidget);
+      },
     );
-    expect(
-      () => parseSavedDay(
-        fixture([
-          story({...source, 'url': 'file:///example'}),
-        ]),
-        proofDate,
+  }
+
+  testWidgets('rejects a pull-to-refresh response that expires in flight', (
+    tester,
+  ) async {
+    var now = quiet.expiresAt.subtract(const Duration(minutes: 1));
+    final replacement = Completer<Publication>();
+    var calls = 0;
+    await tester.pumpWidget(
+      QuietNews(
+        now: () => now,
+        load: () => ++calls == 1 ? Future.value(quiet) : replacement.future,
       ),
-      throwsFormatException,
     );
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView), const Offset(0, 350));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(calls, 2);
+    now = quiet.expiresAt;
+    replacement.complete(stories);
+    await tester.pumpAndSettle();
+    expect(find.text('Error.'), findsOneWidget);
+    expect(find.text('A bridge reopens'), findsNothing);
   });
 }
