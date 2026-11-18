@@ -4,8 +4,22 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val uploadKeystore = providers.environmentVariable("QUIET_NEWS_UPLOAD_KEYSTORE").orNull
+val uploadStorePassword = providers.environmentVariable("QUIET_NEWS_UPLOAD_STORE_PASSWORD").orNull
+val uploadKeyAlias = providers.environmentVariable("QUIET_NEWS_UPLOAD_KEY_ALIAS").orNull
+val uploadKeyPassword = providers.environmentVariable("QUIET_NEWS_UPLOAD_KEY_PASSWORD").orNull
+val hasUploadSigning = listOf(
+    uploadKeystore, uploadStorePassword, uploadKeyAlias, uploadKeyPassword,
+).all { !it.isNullOrBlank() }
+
+require(hasUploadSigning || listOf(
+    uploadKeystore, uploadStorePassword, uploadKeyAlias, uploadKeyPassword,
+).all { it == null }) {
+    "Set all four QUIET_NEWS_UPLOAD_* signing variables, or unset all four for an unsigned local build."
+}
+
 android {
-    namespace = "dev.quietnews.proof.quiet_news"
+    namespace = "ai.quietnews.reader"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -15,25 +29,27 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "dev.quietnews.proof.quiet_news"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        applicationId = "ai.quietnews.reader"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+    if (hasUploadSigning) {
+        signingConfigs {
+            create("upload") {
+                storeFile = file(requireNotNull(uploadKeystore))
+                storePassword = uploadStorePassword
+                keyAlias = uploadKeyAlias
+                keyPassword = uploadKeyPassword
+            }
+        }
+
+        buildTypes {
+            release {
+                signingConfig = signingConfigs.getByName("upload")
+            }
         }
     }
 }

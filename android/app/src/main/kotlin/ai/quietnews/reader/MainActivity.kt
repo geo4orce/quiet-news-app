@@ -1,4 +1,4 @@
-package dev.quietnews.proof.quiet_news
+package ai.quietnews.reader
 
 import io.flutter.embedding.android.FlutterActivity
 

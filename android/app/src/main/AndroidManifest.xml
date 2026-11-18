@@ -3,6 +3,8 @@
     <application
         android:label="Quiet News"
         android:name="${applicationName}"
+        android:dataExtractionRules="@xml/reader_data_extraction"
+        android:fullBackupContent="@xml/reader_backup"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"

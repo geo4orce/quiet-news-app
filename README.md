@@ -55,6 +55,27 @@ On Android, compare the displayed date and all headlines with the current feed.
 Open a named source, check its URL, and press Back. On a quiet day, check the
 quiet message and pull down to refresh.
 
+## Android release build
+
+Use `main` for the release. The permanent Android package is
+`ai.quietnews.reader`. Build the Android App Bundle with
+`flutter build appbundle --release` after setting these process-scoped
+environment variables from the publisher's approved secret storage.
+
+| Variable | Value |
+| --- | --- |
+| `QUIET_NEWS_UPLOAD_KEYSTORE` | Absolute path to the publisher's upload keystore |
+| `QUIET_NEWS_UPLOAD_STORE_PASSWORD` | Keystore password |
+| `QUIET_NEWS_UPLOAD_KEY_ALIAS` | Alias of the upload key |
+| `QUIET_NEWS_UPLOAD_KEY_PASSWORD` | Upload key password |
+
+Keep the keystore and passwords outside the checkout. Clear the variables
+when the build finishes. Without the four variables, the release bundle is
+unsigned and suitable for local inspection only. Verify the signed bundle's
+certificate against the publisher's upload certificate before handing it to
+Play. Google's Play App Signing certificate is separate from the upload
+certificate.
+
 ## Maintenance
 
 The separate `quiet-news` repository publishes the public JSON and defines

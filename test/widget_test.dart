@@ -66,6 +66,32 @@ void main() {
     },
   );
 
+  testWidgets('opens support and privacy from Today', (tester) async {
+    final opened = <Uri>[];
+    await tester.pumpWidget(
+      QuietNews(
+        now: () => quiet.publishedAt,
+        load: () async => quiet,
+        open: (url) async {
+          opened.add(url);
+          return true;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    for (final (label, path) in [
+      ('Support and corrections', '/app/support/'),
+      ('Privacy policy', '/app/privacy/'),
+    ]) {
+      await tester.tap(find.byTooltip('About Quiet News'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(opened.last, Uri.https('quietnews.ai', path));
+    }
+  });
+
   testWidgets(
     'loads Today, opens the named source, and refreshes a short feed',
     (tester) async {

@@ -137,7 +137,10 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<void> open(Uri url) async {
+  Future<void> open(
+    Uri url, {
+    String failureMessage = 'Could not open source.',
+  }) async {
     try {
       if (await widget.open(url)) return;
     } catch (_) {
@@ -146,7 +149,7 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
     if (mounted) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('Could not open source.')));
+      ).showSnackBar(SnackBar(content: Text(failureMessage)));
     }
   }
 
@@ -178,17 +181,45 @@ class _ReaderState extends State<Reader> with WidgetsBindingObserver {
                       semanticsLabel: 'Quiet News',
                     ),
                     if (!widget.dated)
-                      TextButton(
-                        onPressed: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => ArchivePage(
-                              store: widget.store,
-                              open: widget.open,
-                              now: widget.now,
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextButton(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => ArchivePage(
+                                  store: widget.store,
+                                  open: widget.open,
+                                  now: widget.now,
+                                ),
+                              ),
                             ),
+                            child: const Text('Archive'),
                           ),
-                        ),
-                        child: const Text('Archive'),
+                          PopupMenuButton<Uri>(
+                            tooltip: 'About Quiet News',
+                            onSelected: (url) => open(
+                              url,
+                              failureMessage: 'Could not open page.',
+                            ),
+                            itemBuilder: (_) => [
+                              PopupMenuItem(
+                                value: Uri.https(
+                                  'quietnews.ai',
+                                  '/app/support/',
+                                ),
+                                child: const Text('Support and corrections'),
+                              ),
+                              PopupMenuItem(
+                                value: Uri.https(
+                                  'quietnews.ai',
+                                  '/app/privacy/',
+                                ),
+                                child: const Text('Privacy policy'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                   ],
                 ),
