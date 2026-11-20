@@ -1,3 +1,6 @@
+# Local Secrets
+secrets/
+
 # Miscellaneous
 *.class
 *.log
