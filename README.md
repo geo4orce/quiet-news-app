@@ -69,12 +69,19 @@ environment variables from the publisher's approved secret storage.
 | `QUIET_NEWS_UPLOAD_KEY_ALIAS` | Alias of the upload key |
 | `QUIET_NEWS_UPLOAD_KEY_PASSWORD` | Upload key password |
 
-Keep the keystore and passwords outside the checkout. Clear the variables
-when the build finishes. Without the four variables, the release bundle is
-unsigned and suitable for local inspection only. Verify the signed bundle's
-certificate against the publisher's upload certificate before handing it to
-Play. Google's Play App Signing certificate is separate from the upload
-certificate.
+The optional, Git-ignored `secrets/` folder is for local release files such
+as the public upload certificate and password-protected upload keystore.
+For passwords, use a password manager or an encrypted vault file in this
+folder. Keep a separate recovery backup because Git ignores the folder.
+
+Gradle reads the four variables above. Set the keystore path to wherever
+you keep the file and clear the variables after signing. For an unsigned
+local inspection build, unset all four variables.
+
+Before uploading to Play, compare the signed bundle's certificate
+SHA-256 fingerprint with the upload fingerprint recorded in the
+[Android release task](../infra/tasks/Quiet%20News%20Android%20app/SPEC.md).
+Google uses its Play App Signing key to sign the APKs delivered to users.
 
 ## Maintenance
 
